@@ -36,6 +36,13 @@ parser = argparse.ArgumentParser(
     usage=usage,
     epilog=examples,
     prog='ilcbot')
+parser.add_argument(
+    '-pu', '--posturl',
+    dest='posturl',
+    type=str,
+    help="Direct Instagram post URL to comment on (overrides -t/--target)"
+)
+
 
 
 # optional arguments

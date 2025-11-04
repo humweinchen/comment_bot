@@ -1,19 +1,26 @@
-""" 
+"""
     instaworkflows.py - Instagram workflows - Posts, Stories, Reels
     insta-likecom-bot v.3.0.7
     Automates likes and comments on an instagram account or tag
-
-    Author: Shine Jayakumar
-    Github: https://github.com/shine-jayakumar
-    Copyright (c) 2023 Shine Jayakumar
-    LICENSE: MIT
 """
+from __future__ import annotations
 
+import time
+from typing import TYPE_CHECKING, List, Callable
+
+import modules._limiter_holder as limiter_holder
 from modules.exceptions import InvalidAccountError
 from modules.helpers import get_delay, get_random_index, generate_random_comment
-import time
-from typing import List, Callable
 from modules.insta import TParam
+
+if TYPE_CHECKING:
+    from modules.insta import Insta
+    from modules.profile import Profile
+    from modules.stats import Stats
+
+def _L():
+    # return the current limiter instance injected by ilcbot.py
+    return getattr(limiter_holder, "limiter", None)
 
 
 class InstaWorkFlow:
@@ -157,9 +164,14 @@ class Post(InstaWorkFlow):
         if not self.insta.post_within_last(
             ts=ts, multiplier=self.profile.inlast_multiplier, 
             tparam=self.profile.inlast_tparam):
-                self.logger.info(f'Post [{postdate}] is older than {self.profile.inlast_multiplier} {TParam[self.profile.inlast_tparam].value}{"s" if self.profile.inlast_multiplier>1 else ""}. Post not eligible')
+                self.logger.info(
+                    f'Post [{postdate}] is older than {self.profile.inlast_multiplier} '
+                    f'{TParam[self.profile.inlast_tparam].value}'
+                    f'{"s" if self.profile.inlast_multiplier>1 else ""}. Post not eligible'
+                )
                 return False
         return True
+
     
     def _like_comments(self, target, stats) -> bool:
         """ 
@@ -184,34 +196,50 @@ class Post(InstaWorkFlow):
         """
         if self.profile.nocomments:
             return
-        
-        # comments disabled or not                  
+
         if self.insta.is_comment_disabled():
             self.logger.info(f'[target: {target}] Comment disabled for this post')
             return
-        
+
         if self.profile.skipcommented and self.insta.is_commented():
             self.logger.info(f'[target: {target}] Already commented on this post')
             return
-        
-        # generating comment text
-        comment_text = ''
+
+        # generate comment text
         if self.profile.onecomment:
             comment_text = self.profile.onecomment
         else:
             comment_text = generate_random_comment(self.profile.comments)
-        
-        # adding postscript
+
         if self.profile.postscript:
             comment_text += ' ' + self.profile.postscript
-        
-        # check if post has to be ignored if already commented and skipcommented flag is set
-        if self.insta.comment(comment_text, timeout = 5, fs_comment = 'Perfect!'):
-            stats.comments += 1
-            self.logger.info(f'[target: {target}] Commented: {comment_text}')
+
+        # ---- RATE LIMITER WRAP ----
+        target_key = f"user:{target}"
+        if _L():
+            _L().before_comment(target_key)
+
+        try:
+            if self.insta.comment(comment_text, timeout=5, fs_comment='Perfect!'):
+                stats.comments += 1
+                self.logger.info(f'[target: {target}] Commented: {comment_text}')
+                if _L():
+                    _L().after_comment(target_key, success=True)
+            else:
+                if _L():
+                    _L().after_comment(target_key, success=False)
+
+        except Exception as ex:
+            msg = str(ex).lower()
+            if _L() and ("limit" in msg or "action blocked" in msg or "temporarily blocked" in msg):
+                self.logger.warning(f"[Limiter] Action block detected: {ex}")
+                _L().on_rate_limited()
+                time.sleep(_L().cfg.backoff_probe_seconds)
+                return False
+            raise
 
         return True
-        
+
     def interact(self, target: str, is_private: bool, stats: 'Stats') -> None | bool:
         """
         Interact with posts
@@ -284,33 +312,49 @@ class Reel(InstaWorkFlow):
         """
         if self.profile.nocomments:
             return
-        
-        # comments disabled or not                  
+
         if self.insta.is_comment_disabled():
             self.logger.info(f'[target: {target}] Comment disabled for this reel')
             return
-        
+
         if self.profile.skipcommented and self.insta.is_commented():
             self.logger.info(f'[target: {target}] Already commented on this reel')
             return
-        
-        # generating comment text
-        comment_text = ''
+
         if self.profile.onecomment:
             comment_text = self.profile.onecomment
         else:
             comment_text = generate_random_comment(self.profile.comments)
-        
-        # adding postscript
+
         if self.profile.postscript:
             comment_text += ' ' + self.profile.postscript
-        
-        # check if post has to be ignored if already commented and skipcommented flag is set
-        if self.insta.comment(comment_text, timeout = 5, fs_comment = 'Perfect!'):
-            stats.comments += 1
-            self.logger.info(f'[target: {target}] Commented: {comment_text}')
+
+        target_key = f"user:{target}"
+        if _L():
+            _L().before_comment(target_key)
+
+        try:
+            if self.insta.comment(comment_text, timeout=5, fs_comment='Perfect!'):
+                stats.comments += 1
+                self.logger.info(f'[target: {target}] Commented: {comment_text}')
+                if _L():
+                    _L().after_comment(target_key, success=True)
+            else:
+                if _L():
+                    _L().after_comment(target_key, success=False)
+
+        except Exception as ex:
+            msg = str(ex).lower()
+            if _L() and ("limit" in msg or "action blocked" in msg or "temporarily blocked" in msg):
+                self.logger.warning(f"[Limiter] Action block detected: {ex}")
+                _L().on_rate_limited()
+                time.sleep(_L().cfg.backoff_probe_seconds)
+                return False
+            raise
 
         return True
+
+
     
     def _like_comments(self, target, stats) -> bool:
         """ 
@@ -369,7 +413,10 @@ class Reel(InstaWorkFlow):
             time.sleep(delay)
             reel += 1
             stats.save()
+        if _L():
+            _L().set_per_target_cooldown(f"user:{target}", 600)
         return True
+
 
 
 if __name__ == '__main__':

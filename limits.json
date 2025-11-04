@@ -1,16 +1,5 @@
 {
-    "daily": {
-        "likes": 1000,
-        "stories": 1000,
-        "story_likes": 600,
-        "comment_likes": 1500,
-        "accounts": 800,
-        "comments": 1000
-    },
-    "hourly": {
-        "likes": 350,
-        "accounts": 120,
-        "comments": 200
-    },
-    "session_timeout": 3600
+  "daily":   { "comments": 2000, "likes": 1000, "accounts": 250, "stories": 0, "story_likes": 0, "comment_likes": 0 },
+  "hourly":  { "comments": 120,  "accounts": 40,  "likes": 120 },
+  "session_timeout": 1800
 }
